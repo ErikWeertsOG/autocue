@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Autocue">
+<meta name="theme-color" content="#0f0f0f">
+<title>Autocue iPhone</title>
+<style>
+  :root {
+    --bg: #f6f4ef; --ink: #1c1c1c; --muted: #6b6b6b; --line: #dedad1;
+    --accent: #e8003d; --card: #ffffff; --prompt-bg: #0f0f0f; --prompt-ink: #f4f4f4;
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; }
+  body { font-family: var(--font); background: var(--bg); color: var(--ink); -webkit-font-smoothing: antialiased; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+
+  /* ---------- editor ---------- */
+  #editor {
+    max-width: 640px; margin: 0 auto;
+    padding: calc(16px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(120px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
+  }
+  h1 { font-size: 28px; margin: 4px 0 2px; letter-spacing: -0.02em; }
+  .sub { color: var(--muted); font-size: 15px; margin: 0 0 14px; }
+  textarea#text {
+    width: 100%; min-height: 34vh; padding: 14px; border: 1px solid var(--line); border-radius: 14px;
+    background: var(--card); font-size: 17px; line-height: 1.5; resize: vertical; outline: none;
+  }
+  textarea#text:focus { border-color: #b9b3a6; }
+  .meta { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 14px; margin: 8px 2px 14px; }
+  .row-btns { display: flex; gap: 8px; margin-bottom: 14px; }
+  .chip { border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 10px 14px; font-size: 15px; flex: 1; text-align: center; }
+  select.chip { appearance: none; -webkit-appearance: none; text-align-last: center; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: grid; gap: 16px; }
+  .field label { display: flex; justify-content: space-between; font-size: 15px; margin-bottom: 6px; }
+  .field label span:last-child { color: var(--muted); font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; accent-color: var(--accent); height: 32px; }
+  .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .seg button { border: 1px solid var(--line); background: var(--bg); border-radius: 10px; padding: 11px 8px; font-size: 15px; }
+  .seg button[aria-checked="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 16px; }
+  .switch input { width: 22px; height: 22px; accent-color: var(--accent); flex: none; }
+  .note { color: var(--muted); font-size: 14px; line-height: 1.45; margin: 0; }
+  .note b { color: var(--ink); font-weight: 600; }
+  .hidden { display: none !important; }
+  #micBox { display: grid; gap: 10px; }
+  #micBox select { width: 100%; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); font-size: 16px; }
+  .meter { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; }
+  .meter i { display: block; height: 100%; width: 0; background: #34c759; transition: width .08s linear; }
+  #level { display: none; position: absolute; left: 14px; right: 14px; top: calc(44px + env(safe-area-inset-top)); height: 4px; border-radius: 999px; background: rgba(255,255,255,.18); overflow: hidden; pointer-events: none; }
+  #level i { display: block; height: 100%; width: 0; background: #34c759; }
+  body.camera #level { display: block; }
+  body.playing #level { opacity: .5; }
+  #dock {
+    position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+    background: linear-gradient(to top, var(--bg) 70%, rgba(246,244,239,0));
+  }
+  #dock .btn { width: 100%; max-width: 608px; display: block; margin: 0 auto; }
+  .btn { border: 0; border-radius: 999px; padding: 16px 26px; font-size: 18px; font-weight: 600; background: var(--accent); color: #fff; }
+  .btn.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); font-weight: 500; }
+
+  /* ---------- prompter ---------- */
+  #prompter {
+    position: fixed; inset: 0; display: none; background: var(--prompt-bg); color: var(--prompt-ink);
+    overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none;
+  }
+  body.prompting #prompter { display: block; }
+  body.prompting #editor, body.prompting #dock { display: none; }
+  #cam { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: none; }
+  body.camera #cam { display: block; }
+  #shade { position: absolute; inset: 0; pointer-events: none; }
+  body.camera #shade { background: linear-gradient(to bottom, rgba(0,0,0,.74) 0%, rgba(0,0,0,.6) 50%, rgba(0,0,0,.1) 100%); }
+  #stage { position: absolute; inset: 0; overflow: hidden; }
+  #scroller { position: absolute; left: 0; right: 0; top: 0; will-change: transform; }
+  #script { position: relative; margin: 0 auto; padding: 0 18px; font-weight: 600; letter-spacing: .005em; overflow-wrap: break-word; }
+  #script p { margin: 0 0 .9em; }
+  #script .cue { color: #ff6b8e; font-weight: 500; font-style: italic; }
+  #script .w.said { opacity: .38; }
+  #fadeTop { position: absolute; left: 0; right: 0; top: 0; pointer-events: none;
+    background: linear-gradient(to bottom, var(--prompt-bg) 0%, rgba(15,15,15,.85) 45%, rgba(15,15,15,0) 100%); }
+  body.camera #fadeTop { background: linear-gradient(to bottom, rgba(0,0,0,.85) 0%, rgba(0,0,0,0) 100%); }
+  #marker { position: absolute; left: 0; right: 0; height: 0; pointer-events: none; }
+  #marker::before, #marker::after { content: ""; position: absolute; top: -8px; border-top: 8px solid transparent; border-bottom: 8px solid transparent; }
+  #marker::before { left: 3px; border-left: 11px solid var(--accent); }
+  #marker::after { right: 3px; border-right: 11px solid var(--accent); }
+  #lens { position: absolute; left: 50%; top: calc(4px + env(safe-area-inset-top)); transform: translateX(-50%);
+    font-size: 12px; color: #9be3ad; pointer-events: none; transition: opacity .35s; }
+  body.playing #lens { opacity: 0; }
+  #progress { position: absolute; left: 0; top: 0; height: 3px; background: var(--accent); width: 0; }
+  #count { position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+    font-size: 34vmin; font-weight: 700; color: #fff; background: rgba(0,0,0,.35); pointer-events: none; }
+  #hint { position: absolute; left: 0; right: 0; bottom: calc(96px + env(safe-area-inset-bottom)); text-align: center;
+    color: #cfcfcf; font-size: 15px; pointer-events: none; transition: opacity .3s; padding: 0 20px; }
+  body.playing #hint { opacity: 0; }
+  #bar {
+    position: absolute; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+    display: flex; align-items: center; gap: 2px; max-width: calc(100vw - 16px);
+    background: rgba(40,40,40,.88); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    border-radius: 999px; padding: 6px; transition: opacity .35s;
+  }
+  body.playing.idle #bar { opacity: .3; }
+  #bar button { border: 0; background: transparent; color: #fff; min-width: 46px; height: 48px; border-radius: 999px; font-size: 19px; padding: 0 10px; white-space: nowrap; }
+  #bar button:active { background: rgba(255,255,255,.15); }
+  #bar .speed { color: #ddd; font-size: 13px; min-width: 62px; text-align: center; font-variant-numeric: tabular-nums; }
+  #bar .rec.on { background: var(--accent); }
+  #bar #bPlay { background: #fff; color: #111; min-width: 54px; }
+  #recTime { display: none; position: absolute; left: 14px; top: calc(12px + env(safe-area-inset-top)); color: #fff; font-size: 14px;
+    font-variant-numeric: tabular-nums; background: var(--accent); padding: 4px 10px; border-radius: 999px; }
+  body.recording #recTime { display: block; }
+  #ear { display: none; position: absolute; right: 14px; top: calc(12px + env(safe-area-inset-top)); color: #fff; font-size: 13px;
+    background: rgba(52,199,89,.9); padding: 4px 10px; border-radius: 999px; }
+  body.listening #ear { display: block; }
+
+  #toast { position: fixed; left: 50%; top: calc(18px + env(safe-area-inset-top)); transform: translateX(-50%);
+    background: #222; color: #fff; padding: 10px 16px; border-radius: 12px; font-size: 15px;
+    opacity: 0; transition: opacity .3s; pointer-events: none; z-index: 10; width: max-content; max-width: 90vw; text-align: center; }
+  #toast.show { opacity: 1; }
+
+  #result { position: fixed; inset: 0; display: none; align-items: flex-end; justify-content: center; background: rgba(0,0,0,.8); z-index: 5; }
+  #result.show { display: flex; }
+  #result .sheet { background: #fff; color: var(--ink); border-radius: 20px 20px 0 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); width: 100%; max-width: 560px; }
+  #result video { width: 100%; border-radius: 12px; background: #000; max-height: 52vh; }
+  #result .col { display: grid; gap: 10px; margin-top: 12px; }
+  #result a.btn { text-decoration: none; text-align: center; }
+</style>
+</head>
+<body>
+
+<main id="editor">
+  <h1>Autocue</h1>
+  <p class="sub">Plak je tekst, zet je iPhone op ooghoogte, tik op start.</p>
+
+  <textarea id="text" placeholder="Plak hier je tekst.
+
+Een lege regel is een nieuwe alinea.
+Regie zet je tussen blokhaken, zoals [pauze]. Die krijgt een andere kleur en telt niet mee."></textarea>
+  <div class="meta"><span id="words">0 woorden</span><span id="duration"></span></div>
+
+  <div class="row-btns">
+    <button class="chip" id="paste">Plak uit klembord</button>
+    <select class="chip" id="preset" aria-label="Script laden">
+      <option value="">Script laden…</option>
+      <option value="sample">Oefentekst</option>
+    </select>
+  </div>
+
+  <section class="card">
+    <div id="modeBox" class="hidden">
+      <div class="seg" role="radiogroup" aria-label="Hoe scrolt de tekst?">
+        <button type="button" data-mode="tempo" role="radio">Vast tempo</button>
+        <button type="button" data-mode="voice" role="radio">Volg mijn stem</button>
+      </div>
+    </div>
+    <div class="field" id="wpmField">
+      <label for="wpm"><span>Tempo</span><span id="wpmVal"></span></label>
+      <input type="range" id="wpm" min="60" max="240" step="5">
+    </div>
+    <div class="field">
+      <label for="size"><span>Lettergrootte</span><span id="sizeVal"></span></label>
+      <input type="range" id="size" min="22" max="64" step="1">
+    </div>
+    <div class="field">
+      <label for="line"><span>Leeslijn vanaf boven</span><span id="lineVal"></span></label>
+      <input type="range" id="line" min="8" max="50" step="1">
+    </div>
+    <label class="switch">Aftellen 3-2-1 <input type="checkbox" id="countdown"></label>
+    <label class="switch hidden" id="camSwitch">Selfiecamera aan en opnemen <input type="checkbox" id="camera"></label>
+    <div id="micBox" class="hidden">
+      <div class="field" style="margin:0">
+        <label for="micSel"><span>Microfoon</span><span id="micState"></span></label>
+        <select id="micSel"><option value="">Standaard van je iPhone</option></select>
+      </div>
+      <div class="meter"><i id="testLevel"></i></div>
+      <button type="button" class="chip" id="micTest">Test microfoon</button>
+    </div>
+    <p class="note" id="envNote"></p>
+  </section>
+</main>
+
+<div id="dock"><button class="btn" id="start">Start autocue</button></div>
+
+<section id="prompter" aria-label="Autocue">
+  <video id="cam" playsinline muted autoplay></video>
+  <div id="shade"></div>
+  <div id="stage"><div id="scroller"><div id="script"></div></div></div>
+  <div id="fadeTop"></div>
+  <div id="marker"></div>
+  <div id="lens">▲ kijk hier</div>
+  <div id="progress"></div>
+  <div id="count"></div>
+  <div id="recTime">● 0:00</div>
+  <div id="ear">luistert</div>
+  <div id="level"><i id="liveLevel"></i></div>
+  <div id="hint">Tik om te starten. Tik nog eens voor pauze, sleep om te scrollen.</div>
+  <div id="bar">
+    <button id="bBack" aria-label="Terug naar tekst">✕</button>
+    <button id="bRewind" aria-label="Naar begin">⏮</button>
+    <button id="bSlower" aria-label="Langzamer">−</button>
+    <span class="speed" id="bSpeed"></span>
+    <button id="bFaster" aria-label="Sneller">+</button>
+    <button id="bPlay" aria-label="Start of pauze">▶</button>
+    <button id="bRec" class="rec hidden" aria-label="Opnemen">●</button>
+  </div>
+</section>
+
+<div id="result">
+  <div class="sheet">
+    <video id="playback" controls playsinline></video>
+    <p class="note" id="savedMsg" style="margin-top:10px">Nog niet bewaard. Sluit je dit scherm, dan is de opname weg.</p>
+    <div class="col">
+      <button class="btn hidden" id="share">Bewaar in Foto's of deel</button>
+      <a class="btn ghost" id="save" download>Bewaar als bestand</a>
+      <button class="btn ghost" id="again">Opnieuw opnemen</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem('autocue.ios.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+    set(k, v) { try { localStorage.setItem('autocue.ios.' + k, JSON.stringify(v)); } catch {} }
+  };
+
+  // Inside Claude the page runs in a frame without camera or microphone.
+  const framed = (() => { try { return window.self !== window.top; } catch { return true; } })();
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const canCam = !framed && !!navigator.mediaDevices?.getUserMedia;
+  const canVoice = !framed && !!SR;
+
+  const S = {
+    text: store.get('text', ''),
+    wpm: store.get('wpm', 140),
+    size: store.get('size', 32),
+    line: store.get('line', 14),
+    countdown: store.get('countdown', true),
+    camera: canCam && store.get('camera', true),
+    mode: canVoice ? store.get('mode', 'tempo') : 'tempo',
+  };
+
+  const SAMPLE = `Hoi, ik ben Erik.
+
+Dit is een test van mijn eigen autocue. [pauze]
+
+Je plakt je tekst erin, kiest een tempo en tikt op start. De tekst schuift rustig omhoog en jij leest mee terwijl je in de camera kijkt.
+
+Gaat het te snel? Dan zet je het tempo een tikje lager. Even kwijt? Tik op het scherm en de tekst staat stil.
+
+Probeer het een paar keer hardop. Na drie keer voelt het al een stuk natuurlijker. [glimlach]`;
+
+  // ---------- editor ----------
+  const ta = $('text');
+  ta.value = S.text;
+  const fmt = { wpm: v => v + ' w/min', size: v => v + ' px', line: v => v + '%' };
+  ['wpm', 'size', 'line'].forEach(f => {
+    const el = $(f);
+    el.value = S[f]; $(f + 'Val').textContent = fmt[f](S[f]);
+    el.addEventListener('input', () => {
+      S[f] = +el.value; store.set(f, S[f]);
+      $(f + 'Val').textContent = fmt[f](S[f]); updateMeta();
+    });
+  });
+  ['countdown', 'camera'].forEach(f => {
+    const el = $(f);
+    el.checked = S[f];
+    el.addEventListener('change', () => { S[f] = el.checked; store.set(f, S[f]); startLabel(); });
+  });
+
+  function markMode() {
+    document.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.mode === S.mode)));
+    $('wpmField').classList.toggle('hidden', S.mode === 'voice');
+  }
+  document.querySelectorAll('.seg button').forEach(b => b.addEventListener('click', () => {
+    S.mode = b.dataset.mode; store.set('mode', S.mode); markMode(); updateMeta();
+  }));
+  if (canVoice) $('modeBox').classList.remove('hidden');
+  if (canCam) { $('camSwitch').classList.remove('hidden'); $('micBox').classList.remove('hidden'); }
+  markMode();
+
+  $('envNote').innerHTML = framed
+    ? '<b>Hier in Claude leest de autocue alleen voor.</b> Jezelf filmen en de tekst je stem laten volgen kan pas als deze pagina los in Safari draait, want Claude geeft een pagina geen camera of microfoon.'
+    : (canCam ? 'Externe microfoon zoals een DJI Mic: sluit de ontvanger aan, tik op Test microfoon en praat. Slaat de balk uit, dan komt het geluid binnen. Tip: zet de pagina via Deel, Zet op beginscherm op je iPhone. Dan opent hij schermvullend, zonder adresbalk.'
+              : 'Deze browser geeft geen camera vrij. Open de pagina in Safari via https.');
+
+  function startLabel() { $('start').textContent = S.camera ? 'Start met camera' : 'Start autocue'; }
+  startLabel();
+
+  function countWords(t) {
+    const clean = t.replace(/\[[^\]]*\]/g, ' ').trim();
+    return clean ? clean.split(/\s+/).length : 0;
+  }
+  function mmss(sec) { sec = Math.max(0, Math.round(sec)); return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); }
+  function updateMeta() {
+    const w = countWords(ta.value);
+    $('words').textContent = w + (w === 1 ? ' woord' : ' woorden');
+    $('duration').textContent = w ? 'ca. ' + mmss(w / S.wpm * 60) + ' op ' + S.wpm + ' w/min' : '';
+  }
+  ta.addEventListener('input', () => { store.set('text', ta.value); updateMeta(); });
+  const PRESETS = { sample: SAMPLE };
+  $('preset').addEventListener('change', e => {
+    const p = PRESETS[e.target.value]; e.target.value = '';
+    if (!p) return;
+    ta.value = p; store.set('text', p); updateMeta(); toast('Script geladen');
+  });
+  $('paste').addEventListener('click', async () => {
+    try {
+      const t = await navigator.clipboard.readText();
+      if (!t) throw 0;
+      ta.value = t; store.set('text', t); updateMeta(); toast('Geplakt');
+    } catch { ta.focus(); toast('Houd het tekstvak ingedrukt en kies Plak'); }
+  });
+  if (framed) $('paste').classList.add('hidden');
+  updateMeta();
+
+  // ---------- prompter ----------
+  const stage = $('stage'), scroller = $('scroller'), script = $('script');
+  let pos = 0, maxPos = 0, pxPerWord = 10, playing = false, lastT = 0, raf = 0, words = 0, countingDown = false;
+  let W = [];          // spoken words in order: { el, norm }
+  let cur = 0;         // index of the next word to say (voice mode)
+  let target = 0;      // where voice mode wants the scroll to be
+
+  const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const norm = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
+
+  function renderScript(text) {
+    const paras = text.replace(/\r/g, '').split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
+    script.innerHTML = paras.map(p => '<p>' + p.split('\n').map(line =>
+      line.split(/(\[[^\]]*\])/).map(part => {
+        if (/^\[[^\]]*\]$/.test(part)) return '<span class="cue">' + esc(part) + '</span>';
+        return part.split(/(\s+)/).map(tok => /\S/.test(tok) ? '<span class="w">' + esc(tok) + '</span>' : tok).join('');
+      }).join('')
+    ).join('<br>') + '</p>').join('');
+    W = [...script.querySelectorAll('.w')].map(el => ({ el, norm: norm(el.textContent) })).filter(w => w.norm);
+    words = countWords(text);
+    cur = 0;
+  }
+
+  const lineY = () => stage.clientHeight * S.line / 100;
+  const fontPx = () => parseFloat(script.style.fontSize) || S.size;
+
+  function layout() {
+    const f = S.size;
+    script.style.fontSize = f + 'px';
+    script.style.lineHeight = '1.3';
+    const ly = lineY();
+    scroller.style.paddingTop = Math.max(0, ly - f * 0.66) + 'px';
+    scroller.style.paddingBottom = stage.clientHeight + 'px';
+    $('marker').style.top = ly + 'px';
+    $('fadeTop').style.height = Math.max(0, ly - f * 0.9) + 'px';
+    const textH = script.scrollHeight;
+    maxPos = Math.max(0, textH - f * 1.2);
+    pxPerWord = words ? textH / words : 10;
+    pos = Math.min(pos, maxPos);
+    paint();
+  }
+  function paint() {
+    scroller.style.transform = 'translate3d(0,' + (-pos) + 'px,0)';
+    $('progress').style.width = (maxPos ? pos / maxPos * 100 : 0) + '%';
+  }
+  function speedLabel() { $('bSpeed').textContent = S.mode === 'voice' ? 'stem' : S.wpm + ' w/m'; }
+
+  function finish() {
+    pos = maxPos; paint(); pause();
+    if (recorder && recorder.state === 'recording') setTimeout(() => {
+      if (recorder && recorder.state === 'recording' && !playing) stopRecording();
+    }, 2000);
+  }
+  function tick(t) {
+    if (!playing) return;
+    const dt = Math.min(0.1, (t - lastT) / 1000); lastT = t;
+    if (S.mode === 'voice') {
+      pos += (target - pos) * Math.min(1, dt * 5);
+      if (cur >= W.length && Math.abs(target - pos) < 2) return finish();
+    } else {
+      pos += (S.wpm / 60) * pxPerWord * dt;
+      if (pos >= maxPos) return finish();
+    }
+    paint();
+    raf = requestAnimationFrame(tick);
+  }
+
+  function play() {
+    if (playing || countingDown) return;
+    if (pos >= maxPos) { pos = 0; cur = 0; markSaid(); }
+    // speech recognition has to start inside the tap itself
+    if (S.mode === 'voice') { target = pos; startListening(); }
+    const go = () => {
+      playing = true; document.body.classList.add('playing');
+      $('bPlay').textContent = '❚❚';
+      lastT = performance.now(); raf = requestAnimationFrame(tick); armIdle();
+    };
+    if (S.countdown && pos === 0) countdown(go); else go();
+  }
+  function pause() {
+    playing = false; cancelAnimationFrame(raf); stopListening();
+    document.body.classList.remove('playing', 'idle');
+    $('bPlay').textContent = '▶';
+  }
+  function toggle() { if (countingDown) return; playing ? pause() : play(); }
+
+  function countdown(done) {
+    countingDown = true;
+    const el = $('count'); let n = 3;
+    el.style.display = 'flex'; el.textContent = n;
+    const iv = setInterval(() => {
+      n--;
+      if (n <= 0) { clearInterval(iv); el.style.display = 'none'; countingDown = false; done(); }
+      else el.textContent = n;
+    }, 800);
+  }
+  function setSpeed(delta) {
+    if (S.mode === 'voice') { toast('De tekst volgt je stem', 900); return; }
+    S.wpm = Math.min(260, Math.max(40, S.wpm + delta)); store.set('wpm', S.wpm);
+    $('wpm').value = Math.min(240, S.wpm); $('wpmVal').textContent = fmt.wpm(S.wpm);
+    speedLabel(); updateMeta();
+  }
+  let idleTimer = 0;
+  function armIdle() {
+    document.body.classList.remove('idle'); clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => { if (playing) document.body.classList.add('idle'); }, 2200);
+  }
+
+  // ---------- voice follow ----------
+  let rec = null, wantListen = false;
+  function wordIndexAt(p) {           // first word at or below the reading line for scroll position p
+    for (let i = 0; i < W.length; i++) if (W[i].el.offsetTop >= p - 2) return i;
+    return W.length;
+  }
+  function markSaid() { W.forEach((w, i) => w.el.classList.toggle('said', S.mode === 'voice' && i < cur)); }
+  function heard(transcript) {
+    const said = transcript.split(/\s+/).map(norm).filter(Boolean).slice(-4);
+    if (!said.length) return;
+    let best = -1, bestScore = 0;
+    const end = Math.min(W.length, cur + 30);
+    for (let j = cur; j < end; j++) {
+      // how many of the last spoken words line up with the script ending at word j
+      let score = 0;
+      for (let k = 0; k < said.length && j - k >= 0; k++) {
+        if (W[j - k].norm === said[said.length - 1 - k]) score++; else break;
+      }
+      // a single matching word only counts when it is close by and not a filler
+      const ok = score >= 2 || (score === 1 && j - cur < 4 && W[j].norm.length > 3);
+      if (ok && score > bestScore) { best = j; bestScore = score; }
+    }
+    if (best < 0) return;
+    cur = best + 1;
+    const next = W[Math.min(cur, W.length - 1)].el;
+    target = Math.min(maxPos, Math.max(0, next.offsetTop));
+    markSaid();
+  }
+  function startListening() {
+    if (!canVoice || rec) return;
+    wantListen = true;
+    try {
+      rec = new SR();
+      rec.lang = 'nl-NL'; rec.continuous = true; rec.interimResults = true;
+      rec.onstart = () => document.body.classList.add('listening');
+      rec.onresult = e => {
+        const r = e.results[e.results.length - 1];
+        if (r && r[0]) heard(r[0].transcript);
+      };
+      rec.onerror = e => {
+        if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+          wantListen = false;
+          toast('Geen toegang tot spraakherkenning. Ik schakel over op vast tempo.', 4000);
+          S.mode = 'tempo'; markMode(); speedLabel(); markSaid();
+        }
+      };
+      rec.onend = () => {
+        rec = null; document.body.classList.remove('listening');
+        // iOS stops listening after a silence: pick it up again while we are still playing
+        if (wantListen && playing && S.mode === 'voice') setTimeout(startListening, 150);
+      };
+      rec.start();
+    } catch { rec = null; }
+  }
+  function stopListening() {
+    wantListen = false;
+    if (rec) { try { rec.stop(); } catch {} }
+    document.body.classList.remove('listening');
+  }
+
+  // ---------- open / close ----------
+  let wakeLock = null;
+  async function keepAwake() { try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch {} }
+
+  async function openPrompter() {
+    const text = ta.value.trim();
+    if (!text) { toast('Plak eerst je tekst'); ta.focus(); return; }
+    ta.blur(); stopMicTest();
+    renderScript(text);
+    document.body.classList.add('prompting');
+    pos = 0; target = 0; speedLabel(); markSaid();
+    layout(); requestAnimationFrame(layout);
+    keepAwake();
+    $('hint').textContent = S.mode === 'voice'
+      ? 'Tik om te starten en begin te praten. De tekst loopt met je mee.'
+      : 'Tik om te starten. Tik nog eens voor pauze, sleep om te scrollen.';
+    if (S.camera) await startCamera(); else stopCamera();
+  }
+  function closePrompter() {
+    pause();
+    if (recorder && recorder.state === 'recording') stopRecording();
+    stopCamera();
+    document.body.classList.remove('prompting', 'camera');
+    if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+  }
+
+  $('start').addEventListener('click', openPrompter);
+  const tap = (id, fn) => $(id).addEventListener('click', e => { e.stopPropagation(); fn(); armIdle(); });
+  tap('bBack', closePrompter);
+  tap('bRewind', () => { pause(); pos = 0; target = 0; cur = 0; markSaid(); paint(); });
+  tap('bSlower', () => setSpeed(-5));
+  tap('bFaster', () => setSpeed(5));
+  tap('bPlay', toggle);
+  tap('bRec', toggleRecording);
+  $('bar').addEventListener('pointerdown', e => e.stopPropagation());
+
+  // tap = start/pause, drag = scroll by hand
+  const prompter = $('prompter');
+  let drag = null;
+  prompter.addEventListener('pointerdown', e => {
+    if (e.target.closest('#bar')) return;
+    drag = { y: e.clientY, startPos: pos, moved: false, resume: false };
+    try { prompter.setPointerCapture(e.pointerId); } catch {}
+  });
+  prompter.addEventListener('pointermove', e => {
+    if (playing) armIdle();
+    if (!drag) return;
+    const dy = e.clientY - drag.y;
+    if (Math.abs(dy) > 8 && !drag.moved) { drag.moved = true; if (playing) { pause(); drag.resume = true; } }
+    if (drag.moved) { pos = Math.min(maxPos, Math.max(0, drag.startPos - dy)); paint(); }
+  });
+  const endDrag = () => {
+    if (!drag) return;
+    const d = drag; drag = null;
+    if (!d.moved) { toggle(); return; }
+    target = pos; cur = wordIndexAt(pos); markSaid();
+    if (d.resume) play();
+  };
+  prompter.addEventListener('pointerup', endDrag);
+  prompter.addEventListener('pointercancel', () => { drag = null; });
+
+  document.addEventListener('keydown', e => {
+    if (!document.body.classList.contains('prompting') || $('result').classList.contains('show')) return;
+    if (e.key === ' ') { e.preventDefault(); toggle(); }
+    else if (e.key === 'ArrowUp') setSpeed(5);
+    else if (e.key === 'ArrowDown') setSpeed(-5);
+    else if (e.key === 'Escape') closePrompter();
+  });
+  window.addEventListener('resize', () => {
+    if (!document.body.classList.contains('prompting')) return;
+    const ratio = maxPos ? pos / maxPos : 0;
+    layout(); pos = ratio * maxPos; target = pos; paint();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && document.body.classList.contains('prompting')) keepAwake();
+    if (document.visibilityState === 'hidden' && playing) pause();
+  });
+
+  // ---------- camera & recording (Safari only) ----------
+  let stream = null, recorder = null, chunks = [], recStart = 0, recTimer = 0, lastUrl = null, lastFile = null;
+
+  async function startCamera() {
+    if (stream) return true;
+    if (!canCam) return false;
+    try {
+      const video = { facingMode: 'user', width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } };
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video, audio: await micConstraints() });
+      } catch (err) {
+        if (err.name !== 'OverconstrainedError' && err.name !== 'NotFoundError') throw err;
+        stream = await navigator.mediaDevices.getUserMedia({ video, audio: RAW_AUDIO });
+      }
+      const label = stream.getAudioTracks()[0]?.label;
+      if (label) toast('Microfoon: ' + label, 2600);
+      meter(stream, $('liveLevel'));
+      const v = $('cam'); v.srcObject = stream;
+      await v.play().catch(() => {});
+      document.body.classList.add('camera');
+      $('bRec').classList.toggle('hidden', !window.MediaRecorder);
+      return true;
+    } catch (err) {
+      toast('Geen toegang tot camera of microfoon (' + (err.name || 'fout') + '). Sta het toe in Safari.', 4500);
+      return false;
+    }
+  }
+  function stopCamera() {
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    meterOff();
+    stream = null; $('cam').srcObject = null;
+    document.body.classList.remove('camera');
+    $('bRec').classList.add('hidden');
+  }
+  // ---------- microphone choice (DJI Mic and other external mics) ----------
+  // No processing: an external mic sounds best untouched.
+  const RAW_AUDIO = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+  async function listMics() {
+    try { return (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput'); } catch { return []; }
+  }
+  // Safari can hand out new device ids per visit, so the choice is remembered by name.
+  async function micConstraints() {
+    const want = store.get('micLabel', '');
+    if (!want) return RAW_AUDIO;
+    const hit = (await listMics()).find(d => d.label === want);
+    return hit ? { ...RAW_AUDIO, deviceId: { exact: hit.deviceId } } : RAW_AUDIO;
+  }
+  async function fillMics() {
+    const mics = (await listMics()).filter(d => d.label);
+    const sel = $('micSel'), want = store.get('micLabel', '');
+    sel.textContent = '';
+    sel.add(new Option('Standaard van je iPhone', ''));
+    mics.forEach(d => sel.add(new Option(d.label, d.label)));
+    sel.value = mics.some(d => d.label === want) ? want : '';
+  }
+  let actx = null, meterRaf = 0;
+  function meter(st, bar) {
+    meterOff();
+    try {
+      actx = new (window.AudioContext || window.webkitAudioContext)();
+      actx.resume?.().catch(() => {});
+      const an = actx.createAnalyser(); an.fftSize = 512;
+      actx.createMediaStreamSource(st).connect(an);
+      const buf = new Uint8Array(an.fftSize);
+      const loop = () => {
+        an.getByteTimeDomainData(buf);
+        let peak = 0;
+        for (let i = 0; i < buf.length; i++) peak = Math.max(peak, Math.abs(buf[i] - 128));
+        bar.style.width = Math.min(100, peak / 128 * 160) + '%';
+        meterRaf = requestAnimationFrame(loop);
+      };
+      loop();
+    } catch {}
+  }
+  function meterOff() {
+    cancelAnimationFrame(meterRaf);
+    if (actx) { actx.close().catch(() => {}); actx = null; }
+    $('testLevel').style.width = '0'; $('liveLevel').style.width = '0';
+  }
+  let testStream = null;
+  async function micTest() {
+    if (testStream) { stopMicTest(); return; }
+    try {
+      testStream = await navigator.mediaDevices.getUserMedia({ audio: await micConstraints() });
+    } catch (err) {
+      try { testStream = await navigator.mediaDevices.getUserMedia({ audio: RAW_AUDIO }); }
+      catch (e) { toast('Geen toegang tot de microfoon (' + (e.name || 'fout') + '). Sta het toe in Safari.', 4500); return; }
+    }
+    await fillMics();
+    $('micState').textContent = testStream.getAudioTracks()[0]?.label || 'actief';
+    $('micTest').textContent = 'Stop test';
+    meter(testStream, $('testLevel'));
+  }
+  function stopMicTest() {
+    if (testStream) testStream.getTracks().forEach(t => t.stop());
+    testStream = null; meterOff();
+    $('micTest').textContent = 'Test microfoon';
+  }
+  if (canCam) {
+    $('micTest').addEventListener('click', micTest);
+    $('micSel').addEventListener('change', async e => {
+      store.set('micLabel', e.target.value);
+      if (testStream) { stopMicTest(); micTest(); }
+    });
+    navigator.mediaDevices.addEventListener?.('devicechange', fillMics);
+    fillMics();
+  }
+
+  function pickMime() {
+    return ['video/mp4;codecs=avc1,mp4a', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm']
+      .find(m => MediaRecorder.isTypeSupported?.(m)) || '';
+  }
+  async function toggleRecording() {
+    if (recorder && recorder.state === 'recording') { stopRecording(); return; }
+    if (!stream && !(await startCamera())) return;
+    startRecording();
+  }
+  function startRecording() {
+    const mime = pickMime();
+    try { recorder = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 8000000 } : undefined); }
+    catch { recorder = new MediaRecorder(stream); }
+    chunks = [];
+    recorder.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+    recorder.onstop = showResult;
+    recorder.start(1000);
+    recStart = Date.now();
+    document.body.classList.add('recording');
+    $('bRec').classList.add('on'); $('bRec').textContent = '■';
+    recTimer = setInterval(() => { $('recTime').textContent = '● ' + mmss((Date.now() - recStart) / 1000); }, 250);
+    if (!playing) toast('Opname loopt. Tik op het scherm om de tekst te starten.', 3200);
+  }
+  function stopRecording() {
+    pause(); clearInterval(recTimer);
+    document.body.classList.remove('recording');
+    $('bRec').classList.remove('on'); $('bRec').textContent = '●';
+    if (recorder && recorder.state !== 'inactive') recorder.stop();
+  }
+  function showResult() {
+    const type = recorder.mimeType || (chunks[0] && chunks[0].type) || 'video/mp4';
+    const blob = new Blob(chunks, { type });
+    const ext = type.includes('mp4') ? 'mp4' : 'webm';
+    const d = new Date(), z = n => String(n).padStart(2, '0');
+    const name = 'autocue-' + d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) + '-' + z(d.getHours()) + 'u' + z(d.getMinutes()) + '.' + ext;
+    if (lastUrl) URL.revokeObjectURL(lastUrl);
+    lastUrl = URL.createObjectURL(blob);
+    lastFile = new File([blob], name, { type: type.split(';')[0] });
+    $('playback').src = lastUrl;
+    $('save').href = lastUrl; $('save').download = name;
+    $('share').classList.toggle('hidden', !(navigator.canShare && navigator.canShare({ files: [lastFile] })));
+    $('savedMsg').textContent = 'Nog niet bewaard. Sluit je dit scherm, dan is de opname weg.';
+    $('result').classList.add('show');
+  }
+  $('share').addEventListener('click', () => {
+    navigator.share({ files: [lastFile] })
+      .then(() => { $('savedMsg').textContent = 'Gedeeld. Kies in het deelmenu "Bewaar video" om hem in Foto\'s te zetten.'; })
+      .catch(() => {});
+  });
+  $('again').addEventListener('click', () => {
+    $('result').classList.remove('show'); $('playback').pause();
+    pos = 0; target = 0; cur = 0; markSaid(); paint();
+  });
+
+  // ---------- toast ----------
+  let toastTimer = 0;
+  function toast(msg, ms = 2200) {
+    const t = $('toast'); t.textContent = msg; t.classList.add('show');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms);
+  }
+})();
+</script>
+</body>
+</html>
